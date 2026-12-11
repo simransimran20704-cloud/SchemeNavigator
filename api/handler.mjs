@@ -579,6 +579,63 @@ const SARVAM_LANG_MAP = {
   en: 'en-IN',
 };
 
+function splitTtsChunks(text, maxLen = 180) {
+  if (!text || text.length <= maxLen) return [text];
+  const words = text.split(/\s+/);
+  const chunks = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) {
+      cur = w;
+    } else if ((cur + ' ' + w).length <= maxLen) {
+      cur += ' ' + w;
+    } else {
+      chunks.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks;
+}
+
+const GOOGLE_TTS_LANG_MAP = {
+  hi: 'hi',
+  bn: 'bn',
+  pa: 'pa',
+  or: 'or',
+  od: 'or',
+  ta: 'ta',
+  te: 'te',
+  mr: 'mr',
+  gu: 'gu',
+  kn: 'kn',
+  ml: 'ml',
+  ur: 'ur',
+  as: 'as',
+  en: 'en',
+};
+
+async function synthesizeGoogleTts(text, prefix) {
+  const tl = GOOGLE_TTS_LANG_MAP[prefix] || 'hi';
+  const chunks = splitTtsChunks(text, 180).slice(0, 12);
+  const buffers = [];
+  for (const chunk of chunks) {
+    try {
+      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`;
+      const res = await fetch(ttsUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      });
+      if (res.ok) {
+        const arr = await res.arrayBuffer();
+        if (arr.byteLength > 0) buffers.push(Buffer.from(arr));
+      }
+    } catch {
+      // ignore chunk error
+    }
+  }
+  return buffers.length > 0 ? Buffer.concat(buffers) : null;
+}
+
 async function handleTts(req, res, url) {
   const body = req.method === 'POST' ? await readJsonBody(req) : {};
   const text = String(req.method === 'POST' ? body.text || '' : url.searchParams.get('text') || '').trim();
@@ -589,11 +646,7 @@ async function handleTts(req, res, url) {
 
   if (!text) return sendJson(res, 400, { error: 'text parameter is required' });
 
-  const prefix = lang.toLowerCase().split('-')[0];
-  if (prefix === 'ur' || /[\u0600-\u06FF]/.test(text)) {
-    return sendJson(res, 404, { error: 'Urdu TTS delegates to browser voice synthesis' });
-  }
-
+  const prefix = /[\u0600-\u06FF]/.test(text) ? 'ur' : lang.toLowerCase().split('-')[0];
   const targetLang = SARVAM_LANG_MAP[prefix] || 'hi-IN';
   const cleanText = text
     .replace(/\*\*(.*?)\*\*/g, '$1')
@@ -604,45 +657,59 @@ async function handleTts(req, res, url) {
     .replace(/https?:\/\/\S+/g, '')
     .trim();
 
-  const primary = scope === 'mitra' ? SARVAM_KEYS.mitraTts() : SARVAM_KEYS.homepageTts();
-  const secondary = scope === 'mitra' ? SARVAM_KEYS.homepageTts() : SARVAM_KEYS.mitraTts();
-  const keys = [primary, secondary, SARVAM_KEYS.mitraTranslate(), SARVAM_KEYS.homepageTranslate(), SARVAM_KEYS.mitraStt()].filter(Boolean);
+  if (prefix !== 'ur') {
+    const primary = scope === 'mitra' ? SARVAM_KEYS.mitraTts() : SARVAM_KEYS.homepageTts();
+    const secondary = scope === 'mitra' ? SARVAM_KEYS.homepageTts() : SARVAM_KEYS.mitraTts();
+    const keys = [primary, secondary, SARVAM_KEYS.mitraTranslate(), SARVAM_KEYS.homepageTranslate(), SARVAM_KEYS.mitraStt()].filter(Boolean);
 
-  for (const key of keys) {
-    try {
-      const sarvamRes = await fetch('https://api.sarvam.ai/text-to-speech', {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': key,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: cleanText,
-          target_language_code: targetLang,
-          speaker,
-          model: 'bulbul:v3',
-          pace: rate,
-          speech_sample_rate: 22050,
-          output_audio_codec: 'mp3',
-        }),
-      });
-      if (sarvamRes.ok) {
-        const json = await sarvamRes.json();
-        const b64 = json?.audios?.[0];
-        if (b64) {
-          const audioBuf = Buffer.from(b64, 'base64');
-          setCors(res);
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'audio/mpeg');
-          res.setHeader('Content-Length', String(audioBuf.length));
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          res.end(audioBuf);
-          return;
+    for (const key of keys) {
+      try {
+        const sarvamRes = await fetch('https://api.sarvam.ai/text-to-speech', {
+          method: 'POST',
+          headers: {
+            'api-subscription-key': key,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            text: cleanText,
+            target_language_code: targetLang,
+            speaker,
+            model: 'bulbul:v3',
+            pace: rate,
+            speech_sample_rate: 22050,
+            output_audio_codec: 'mp3',
+          }),
+        });
+        if (sarvamRes.ok) {
+          const json = await sarvamRes.json();
+          const b64 = json?.audios?.[0];
+          if (b64) {
+            const audioBuf = Buffer.from(b64, 'base64');
+            setCors(res);
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'audio/mpeg');
+            res.setHeader('Content-Length', String(audioBuf.length));
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.end(audioBuf);
+            return;
+          }
         }
+      } catch {
+        // try next key
       }
-    } catch {
-      // try next key
     }
+  }
+
+  // Fallback: Free Neural Google Translate TTS MP3 stream
+  const fallbackAudio = await synthesizeGoogleTts(cleanText, prefix);
+  if (fallbackAudio && fallbackAudio.length > 0) {
+    setCors(res);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Length', String(fallbackAudio.length));
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.end(fallbackAudio);
+    return;
   }
 
   return sendJson(res, 502, { error: 'Speech synthesis unavailable' });
