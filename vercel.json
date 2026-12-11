@@ -1,0 +1,33 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd Frontend-Scheme-Navigator-main && npm install --include=optional && npm run build",
+  "outputDirectory": "Frontend-Scheme-Navigator-main/dist",
+  "framework": null,
+  "functions": {
+    "api/handler.mjs": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/handler?__route=$1"
+    },
+    {
+      "source": "/brabble-api/(.*)",
+      "destination": "https://brabble.ai/$1"
+    },
+    {
+      "source": "/parse-api/(.*)",
+      "destination": "https://api.parse.bot/$1"
+    },
+    {
+      "source": "/mygov-rss/(.*)",
+      "destination": "https://www.mygov.in/$1"
+    },
+    {
+      "source": "/((?!api/|brabble-api/|parse-api/|mygov-rss/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

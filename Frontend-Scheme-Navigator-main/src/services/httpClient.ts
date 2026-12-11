@@ -149,7 +149,9 @@ export function isNetworkOrAbortError(err: any): boolean {
     msg.includes('load failed') ||
     msg.includes('connection') ||
     msg.includes('econnrefused') ||
-    msg.includes('timeout')
+    msg.includes('timeout') ||
+    msg.includes('non-json') ||
+    msg.includes('unexpected token')
   );
 }
 
@@ -570,6 +572,10 @@ class HttpApiClient {
         this.baseUrl = candUrl;
         this.isBackendAvailable = true;
         if (res.status === 204) return {} as T;
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          throw new Error(`Non-JSON response (${res.status})`);
+        }
         return res.json() as Promise<T>;
       } catch (err: any) {
         lastError = err;
@@ -676,7 +682,7 @@ class HttpApiClient {
           profile: UserProfile;
           recommendations: SchemeMatchResult[];
         }>('/api/survey/submit/', { profile });
-        if (data?.recommendations && Array.isArray(data.recommendations)) {
+        if (data?.recommendations && Array.isArray(data.recommendations) && data.recommendations.length > 0) {
           const profileHash = JSON.stringify({
             age: profile?.age,
             gender: profile?.gender,
@@ -1011,7 +1017,10 @@ class HttpApiClient {
     // Only attempt remote sync if backend is available and a user is signed in
     if (this.hasBackend() && this.isBackendAvailable !== false && authEmail) {
       try {
-        const data = await this.request<{ savedSchemes: Scheme[] }>('/api/saved-schemes/');
+        const data = await this.request<{ savedSchemes: Scheme[]; stateless?: boolean }>('/api/saved-schemes/');
+        if (data?.stateless) {
+          return localSchemes;
+        }
         if (data && Array.isArray(data.savedSchemes)) {
           const remoteList = data.savedSchemes;
 
@@ -1115,7 +1124,10 @@ class HttpApiClient {
     const authEmail = getCurrentAuthEmail();
     if (this.hasBackend() && this.isBackendAvailable !== false && authEmail) {
       try {
-        const data = await this.request<{ applications: TrackerItem[] }>('/api/tracker/');
+        const data = await this.request<{ applications: TrackerItem[]; stateless?: boolean }>('/api/tracker/');
+        if (data?.stateless) {
+          return localItems;
+        }
         if (data?.applications && Array.isArray(data.applications)) {
           const remoteList = data.applications;
           const remoteKeys = new Set<string>();
@@ -2657,8 +2669,8 @@ class HttpApiClient {
     if (this.hasBackend() && this.isBackendAvailable !== false) {
       try {
         const query = phone ? `?phone=${encodeURIComponent(phone)}` : '';
-        const res = await this.request<NotificationPreferences>(`/api/notifications/preferences/${query}`);
-        if (res) {
+        const res = await this.request<NotificationPreferences & { stateless?: boolean }>(`/api/notifications/preferences/${query}`);
+        if (res && !res.stateless) {
           saveLocalNotificationPreferences(res);
           return res;
         }
