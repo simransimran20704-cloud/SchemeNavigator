@@ -78,7 +78,7 @@ export interface ParseCityInfo {
 export const BRABBLE_API_KEY =
   (import.meta.env.VITE_BRABBLE_API_KEY as string) ||
   (import.meta.env.VITE_PARSE_API_KEY as string) ||
-  'brbl_fd539ee0c3caa637cf8b001c5435de89b619bd4926161f2872ec9260084d2e76';
+  'brbl_0b9280e9fb84a37304ee5b6d18f5abc7586a2b7ad88529f5cf4a8ac8775f01a6';
 
 export const PARSE_API_KEY = BRABBLE_API_KEY;
 
